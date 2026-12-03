@@ -14,7 +14,11 @@ import {
 import type { RouteData } from '../isomorphic-utils/router-protocol.js';
 import { cacheElementSource, getElementCacheId } from './element-cache.js';
 import type { ElementCache } from './element-cache.js';
-import { setRscParams, setRscPath } from './request-store.js';
+import {
+  runWithRouteIntentStage,
+  setRscParams,
+  setRscPath,
+} from './request-store.js';
 
 export type RouterDefinition = {
   elements: Record<string, ElementSource & { cacheKey?: string }> & {
@@ -86,7 +90,11 @@ export function createRouteEntries(
       return null;
     }
     const query = getQuery(rscParams);
-    const resolved = routerDefinition ?? (await resolve(pathname, query));
+    const resolved =
+      routerDefinition ??
+      (await runWithRouteIntentStage('resolve', () =>
+        resolve(pathname, query),
+      ));
     if (!resolved || typeof resolved === 'function') {
       return null;
     }
@@ -94,20 +102,22 @@ export function createRouteEntries(
     const { route, ...sources } = resolved.elements;
     const routeId = getRouteSlotId(pathname);
     sources[routeId] = route;
-    const entries = await buildElements(
-      clientEtags,
-      Object.fromEntries(
-        Object.entries(sources).map(([id, source]) => [
-          id,
-          cacheElementSource(
-            source,
-            getElementCacheId(id, source),
-            cache,
-            id !== routeId ||
-              source.cacheKey !== undefined ||
-              populateRouteCache,
-          ),
-        ]),
+    const entries = await runWithRouteIntentStage('render', () =>
+      buildElements(
+        clientEtags,
+        Object.fromEntries(
+          Object.entries(sources).map(([id, source]) => [
+            id,
+            cacheElementSource(
+              source,
+              getElementCacheId(id, source),
+              cache,
+              id !== routeId ||
+                source.cacheKey !== undefined ||
+                populateRouteCache,
+            ),
+          ]),
+        ),
       ),
     );
     Object.assign(entries.elements, await getRouteMetadata(pathname, query));
@@ -122,17 +132,23 @@ export function createRouteEntries(
     cache: ElementCache,
     resolvedSource?: ElementSource,
   ) => {
-    const source = resolvedSource ?? (await resolveElement?.(id));
+    const source =
+      resolvedSource ??
+      (await runWithRouteIntentStage('resolve', async () =>
+        resolveElement?.(id),
+      ));
     return source
-      ? buildElements(
-          {},
-          {
-            [id]: cacheElementSource(
-              source,
-              getElementCacheId(id, source),
-              cache,
-            ),
-          },
+      ? runWithRouteIntentStage('render', () =>
+          buildElements(
+            {},
+            {
+              [id]: cacheElementSource(
+                source,
+                getElementCacheId(id, source),
+                cache,
+              ),
+            },
+          ),
         )
       : null;
   };

@@ -10,6 +10,7 @@ import {
 } from '../src/router/define-router-utils/element-cache.js';
 import {
   getRouteIntent,
+  runWithRouteIntentStage,
   runWithRouterStore,
 } from '../src/router/define-router-utils/request-store.js';
 import {
@@ -541,5 +542,110 @@ describe('intent metadata', () => {
       location: '/first',
     });
     expect(JSON.parse((await second)!)).toEqual({ status: 404 });
+  });
+
+  it('records who recorded the intent and which pipeline segment it came from', async () => {
+    await withinRequest(async () => {
+      const intent = getRouteIntent();
+      await runWithRouteIntentStage('resolve', async () => {
+        requestRedirect('/login');
+      });
+      expect(intent.value).toEqual({ status: 307, location: '/login' });
+      expect(intent.provenance).toEqual({
+        source: 'redirect',
+        stage: 'resolve',
+      });
+      // The first record wins and keeps its provenance.
+      await runWithRouteIntentStage('render', () => requestNotFound());
+      expect(intent.value).toEqual({ status: 307, location: '/login' });
+      expect(intent.provenance).toEqual({
+        source: 'redirect',
+        stage: 'resolve',
+      });
+    });
+    await withinRequest(async () => {
+      const intent = getRouteIntent();
+      await runWithRouteIntentStage('action', () => requestNotFound());
+      expect(intent.value).toEqual({ status: 404 });
+      expect(intent.provenance).toEqual({
+        source: 'not-found',
+        stage: 'action',
+      });
+    });
+  });
+
+  it('skips redirect destination validation for a record that loses the race', async () => {
+    await withinRequest(async () => {
+      requestNotFound();
+      expect(() => requestRedirect('//invalid-host')).not.toThrow();
+      expect(getRouteIntent().value).toEqual({ status: 404 });
+    });
+  });
+
+  it('labels an intent recorded in a handler interceptor with the interceptor stage', async () => {
+    let intent: ReturnType<typeof getRouteIntent> | undefined;
+    const router = unstable_defineRouter({
+      resolve: async () => null,
+      getHas404: async () => false,
+      unstable_interceptors: [
+        async (next) => {
+          requestRedirect('/login');
+          intent = getRouteIntent();
+          return next();
+        },
+      ],
+    });
+    const response = await router.handleRequest(
+      {
+        type: 'http',
+        pathname: '/private',
+        req: new Request('http://localhost/base/private'),
+      },
+      {
+        renderRsc: vi.fn(),
+        renderHtml: vi.fn(),
+        renderHtmlFallback: vi.fn(),
+        loadBuildMetadata: vi.fn(),
+      },
+    );
+    expect((response as Response).status).toBe(307);
+    expect((response as Response).headers.get('location')).toBe('/base/login');
+    expect(intent?.provenance).toEqual({
+      source: 'redirect',
+      stage: 'interceptor',
+    });
+  });
+
+  it('labels an intent recorded by resolve with the resolve stage', async () => {
+    let intent: ReturnType<typeof getRouteIntent> | undefined;
+    const router = unstable_defineRouter({
+      resolve: async (pathname) => {
+        if (pathname === '/old') {
+          requestRedirect('/next');
+          intent = getRouteIntent();
+        }
+        return null;
+      },
+      getHas404: async () => false,
+    });
+    const response = await router.handleRequest(
+      {
+        type: 'http',
+        pathname: '/old',
+        req: new Request('http://localhost/old'),
+      },
+      {
+        renderRsc: vi.fn(),
+        renderHtml: vi.fn(),
+        renderHtmlFallback: vi.fn(),
+        loadBuildMetadata: vi.fn(),
+      },
+    );
+    expect((response as Response).status).toBe(307);
+    expect((response as Response).headers.get('location')).toBe('/next');
+    expect(intent?.provenance).toEqual({
+      source: 'redirect',
+      stage: 'resolve',
+    });
   });
 });

@@ -30,6 +30,7 @@ import { createElementCache } from './element-cache.js';
 import {
   getNonce,
   getRouteIntent,
+  runWithRouteIntentStage,
   setServerFunctionContext,
 } from './request-store.js';
 import type { ServerFunctionContext } from './request-store.js';
@@ -162,7 +163,7 @@ export function createRequestHandler({
         setServerFunctionContext(context);
         let value: T;
         try {
-          value = await fn();
+          value = await runWithRouteIntentStage('action', () => fn());
         } finally {
           setServerFunctionContext(undefined);
         }
@@ -254,15 +255,21 @@ export function createRequestHandler({
       >): ReturnType<HandleRequest> => {
         const query = new URL(req.url).searchParams.toString();
         let formState: unknown;
-        const renderIntentResponse = (renderedPathname?: string) => {
+        // The single builder that turns the recorded intent into the HTTP
+        // answer. `renderedPathname` is the route the document was rendered
+        // for: a not-found intent re-recorded by the custom `/404` page keeps
+        // that rendered document instead of replacing it with the fallback.
+        const renderIntentResponse = async (
+          renderedPathname?: string,
+        ): Promise<Response | undefined> => {
           const requested = intent.value;
           if (!requested) {
-            return;
+            return undefined;
           }
           if (!('location' in requested)) {
             return renderedPathname === '/404'
               ? undefined
-              : renderNotFoundPage();
+              : await renderNotFoundPage();
           }
           const url = new URL(req.url);
           const base = url.pathname.slice(
@@ -277,6 +284,27 @@ export function createRequestHandler({
             status: req.method === 'POST' ? 303 : requested.status,
             headers: { location, 'cache-control': 'private, no-store' },
           });
+        };
+        // Exit 1, before rendering: every intent known before the document
+        // render is answered here. No stream has started, so there is nothing
+        // to cancel and route elements are not built or cached for it.
+        const answerBeforeRender = (renderedPathname?: string) =>
+          renderIntentResponse(renderedPathname);
+        // Exit 2, after rendering: an intent recorded while the document
+        // rendered is only discoverable once `renderHtml` settles. The
+        // discarded stream is cancelled with a render-cancellation reason
+        // before the replacement answer is returned. Collapsing this check
+        // into the pre-render exit would skip the cancellation.
+        const answerAfterRender = async (
+          response: Response,
+          renderedPathname: string,
+        ): Promise<Response> => {
+          const replacement = await renderIntentResponse(renderedPathname);
+          if (!replacement) {
+            return response;
+          }
+          void cancelRenderStream(response.body)?.catch(() => {});
+          return replacement;
         };
         const renderPage = async (
           pathname: string,
@@ -295,7 +323,7 @@ export function createRequestHandler({
             routerDefinition,
           );
           if (!entries) {
-            return renderIntentResponse(pathname) ?? null;
+            return (await answerBeforeRender(pathname)) ?? null;
           }
           if (action && !intent.value) {
             const { value, entries: rerendered } = await runServerFunction(
@@ -308,32 +336,33 @@ export function createRequestHandler({
               etags: { ...entries.etags, ...rerendered.etags },
             };
           }
-          const requestedResponse = renderIntentResponse(pathname);
-          if (requestedResponse) {
-            return requestedResponse;
+          const beforeRender = await answerBeforeRender(pathname);
+          if (beforeRender) {
+            return beforeRender;
           }
           const nonce = getNonce();
-          const response = await renderHtml(
-            await renderRscWithIntent(entries.elements, {
-              etags: entries.etags,
-            }),
-            <INTERNAL_ServerRouter
-              route={{ path: routePath, query, hash: '' }}
-            />,
-            {
-              rscPath,
-              formState,
-              status,
-              ...(nonce ? { nonce } : {}),
-              unstable_extraScriptContent: getRouterPrefetchCode(
-                await getModuleIdsByPrefetchRegExp(),
-              ),
-            },
+          const response = await runWithRouteIntentStage('render', async () =>
+            renderHtml(
+              await renderRscWithIntent(entries.elements, {
+                etags: entries.etags,
+              }),
+              <INTERNAL_ServerRouter
+                route={{ path: routePath, query, hash: '' }}
+              />,
+              {
+                rscPath,
+                formState,
+                status,
+                ...(nonce ? { nonce } : {}),
+                unstable_extraScriptContent: getRouterPrefetchCode(
+                  await getModuleIdsByPrefetchRegExp(),
+                ),
+              },
+            ),
           );
-          const replacement = renderIntentResponse(pathname);
-          if (replacement) {
-            void cancelRenderStream(response.body)?.catch(() => {});
-            return replacement;
+          const replaced = await answerAfterRender(response, pathname);
+          if (replaced !== response) {
+            return replaced;
           }
           if (status === 404 && !response.headers.has('cache-control')) {
             response.headers.set('cache-control', 'private, no-store');
@@ -351,28 +380,35 @@ export function createRequestHandler({
               if (!canHandleRenderCancellation(error)) {
                 throw error;
               }
-              return renderIntentResponse('/404') ?? createNotFoundResponse();
+              return (
+                (await answerBeforeRender('/404')) ?? createNotFoundResponse()
+              );
             }
           }
           return createNotFoundResponse();
         };
         try {
-          const requestedResponse = renderIntentResponse();
-          if (requestedResponse) {
-            return requestedResponse;
+          const beforeResolve = await answerBeforeRender();
+          if (beforeResolve) {
+            return beforeResolve;
           }
           const routePath = pathnameToRoutePath(pathname);
           const resolved = isRoutePath(routePath)
-            ? await resolve(routePath, query)
+            ? await runWithRouteIntentStage('resolve', () =>
+                resolve(routePath, query),
+              )
             : null;
-          const resolvedResponse = renderIntentResponse();
-          if (resolvedResponse) {
-            return resolvedResponse;
+          const afterResolve = await answerBeforeRender();
+          if (afterResolve) {
+            return afterResolve;
           }
           if (typeof resolved === 'function') {
             const url = new URL(req.url);
             url.pathname = pathname;
             // FIXME: Pass req directly once @hono/node-server forwards duplex.
+            // The API handler owns its Response: return it exactly as given
+            // and never route it through the intent exits or mark it answered
+            // on the shared request path.
             return resolved(new Request(url, new Request(req)));
           }
           if (resolved?.noSsr) {
@@ -387,7 +423,7 @@ export function createRequestHandler({
           if (!canHandleRenderCancellation(error)) {
             throw error;
           }
-          return renderIntentResponse() ?? createNotFoundResponse();
+          return (await answerBeforeRender()) ?? createNotFoundResponse();
         }
       };
 

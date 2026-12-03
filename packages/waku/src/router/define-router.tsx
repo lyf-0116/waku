@@ -12,6 +12,7 @@ import {
   getRscParams,
   getRscPath,
   getServerFunctionContext,
+  runWithRouteIntentStage,
   runWithRouterStore,
   setNonce,
 } from './define-router-utils/request-store.js';
@@ -69,7 +70,7 @@ export function requestRefresh(): void {
  * are not guaranteed to be aborted.
  */
 export function requestNotFound(): void {
-  getRouteIntent().record({ status: 404 });
+  getRouteIntent().record({ status: 404 }, 'not-found');
 }
 
 const staysInTheApp = (location: string) =>
@@ -128,9 +129,12 @@ export function requestRedirect(
   status: 303 | 307 | 308 = 307,
 ): void {
   const intent = getRouteIntent();
-  if (!intent.value) {
-    intent.record({ status, location: getRedirectLocation(to) });
-  }
+  // The destination is validated only when this call wins the first-intent
+  // race; the store owns the first-wins and aborted-request guards.
+  intent.record(
+    () => ({ status, location: getRedirectLocation(to) }),
+    'redirect',
+  );
 }
 
 const throwNotBuilt = (id: string): never => {
@@ -233,10 +237,12 @@ export function defineRouter(fns: RouterOptions): Handlers & {
   );
   const runHandled = <T,>(req: Request, fn: () => Promise<T>): Promise<T> =>
     runWithRouterStore({ req }, () =>
-      (fns.unstable_interceptors ?? []).reduceRight(
-        (next, interceptor) => () => interceptor(next),
-        fn,
-      )(),
+      runWithRouteIntentStage('interceptor', () =>
+        (fns.unstable_interceptors ?? []).reduceRight(
+          (next, interceptor) => () => interceptor(next),
+          fn,
+        )(),
+      ),
     );
   const handleRequest = createRequestHandler({
     resolve,

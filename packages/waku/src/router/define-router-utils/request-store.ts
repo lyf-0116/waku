@@ -9,31 +9,72 @@ export type ServerFunctionContext = {
   refreshRequested: boolean;
 };
 
+/** Which public router API recorded the intent. */
+export type RouteIntentSource = 'not-found' | 'redirect';
+
+/** Pipeline segment in which an intent was recorded. */
+export type RouteIntentStage = 'interceptor' | 'resolve' | 'action' | 'render';
+
+/** Provenance attached to the first intent recorded for a request. */
+export type RouteIntentProvenance = {
+  source: RouteIntentSource;
+  stage: RouteIntentStage | undefined;
+};
+
+export type RouteIntent = {
+  promise: PromiseLike<string | undefined>;
+  /** The recorded intent data, or undefined until the first successful record. */
+  readonly value: RouteIntentData | undefined;
+  /** Who recorded the intent and at which pipeline segment. */
+  readonly provenance: RouteIntentProvenance | undefined;
+  /**
+   * Records the first intent for the request. The guard lives here so every
+   * recording entry point shares the first-wins and aborted-request rules.
+   * A factory is called only when this record wins, letting callers validate
+   * derived data lazily. Returns whether the intent was recorded.
+   */
+  record: (
+    intent: RouteIntentData | (() => RouteIntentData),
+    source: RouteIntentSource,
+  ) => boolean;
+};
+
 type RouterStore = {
   req: Request;
   rscPath?: string;
   rscParams?: unknown;
   serverFunction?: ServerFunctionContext | undefined;
   nonce?: string;
-  intent?: ReturnType<typeof createRouteIntent>;
+  intentStage?: RouteIntentStage | undefined;
+  intent?: RouteIntent;
 };
 
 const routerStorage = new AsyncLocalStorage<RouterStore>();
 
-const createRouteIntent = (signal: AbortSignal) => {
+const createRouteIntent = (signal: AbortSignal): RouteIntent => {
   const { promise, resolve } = createWeakPromise();
   let value: RouteIntentData | undefined;
+  let provenance: RouteIntentProvenance | undefined;
   return {
     promise,
     get value() {
       return value;
     },
-    record(intent: RouteIntentData) {
-      if (value || signal.aborted) {
-        return;
+    get provenance() {
+      return provenance;
+    },
+    record(intent, source) {
+      if (value !== undefined) {
+        return false;
       }
-      value = intent;
-      resolve(JSON.stringify(intent));
+      if (signal.aborted) {
+        return false;
+      }
+      const data = typeof intent === 'function' ? intent() : intent;
+      value = data;
+      provenance = { source, stage: routerStorage.getStore()?.intentStage };
+      resolve(JSON.stringify(data));
+      return true;
     },
   };
 };
@@ -48,6 +89,29 @@ export function getRouteIntent() {
 
 export function runWithRouterStore<T>(store: RouterStore, fn: () => T): T {
   return routerStorage.run(store, fn);
+}
+
+/**
+ * Marks the pipeline segment that intent recordings inside `fn` belong to.
+ * Nested segments restore the previous marker when they settle, so recordings
+ * made between phases keep the enclosing segment's label.
+ */
+export async function runWithRouteIntentStage<T>(
+  stage: RouteIntentStage,
+  fn: () => T | Promise<T>,
+): Promise<T> {
+  const store = routerStorage.getStore();
+  const previousStage = store?.intentStage;
+  if (store) {
+    store.intentStage = stage;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (store) {
+      store.intentStage = previousStage;
+    }
+  }
 }
 
 /**
