@@ -18,7 +18,11 @@ import type { Resolve, Route, createRouteEntries } from './route-entries.js';
 type RouteEntries = {
   elements: Record<string, unknown>;
   etags: Record<string, string | 1>;
+  slotIds?: readonly string[];
 };
+
+const withSlotIds = (entries: RouteEntries) =>
+  entries.slotIds ? { slotIds: entries.slotIds } : {};
 
 type HandlerInput = Parameters<HandleRequest>[0];
 
@@ -140,6 +144,11 @@ export const createRequestHandler = ({
             return {
               elements: { ...oldEntries.elements, ...newEntries.elements },
               etags: { ...oldEntries.etags, ...newEntries.etags },
+              ...(newEntries.slotIds
+                ? { slotIds: newEntries.slotIds }
+                : oldEntries.slotIds
+                  ? { slotIds: oldEntries.slotIds }
+                  : {}),
             };
           });
         };
@@ -209,7 +218,10 @@ export const createRequestHandler = ({
             if (!redirected) {
               throw e;
             }
-            return renderRsc(redirected.elements, { etags: redirected.etags });
+            return renderRsc(redirected.elements, {
+              etags: redirected.etags,
+              ...withSlotIds(redirected),
+            });
           }
           if (info?.status !== 404) {
             throw e;
@@ -233,7 +245,10 @@ export const createRequestHandler = ({
         if (!entries) {
           return null;
         }
-        return renderRsc(entries.elements, { etags: entries.etags });
+        return renderRsc(entries.elements, {
+          etags: entries.etags,
+          ...withSlotIds(entries),
+        });
       };
 
       const handleCallRequest = async ({
@@ -249,7 +264,7 @@ export const createRequestHandler = ({
             isOrigin
               ? { ...entries.elements, [IS_ORIGIN_ID]: true }
               : entries.elements,
-            { value, etags: entries.etags },
+            { value, etags: entries.etags, ...withSlotIds(entries) },
           );
         } catch (e) {
           const location = getErrorInfo(e)?.location;
@@ -260,7 +275,10 @@ export const createRequestHandler = ({
           if (!entries) {
             throw e;
           }
-          return renderRsc(entries.elements, { etags: entries.etags });
+          return renderRsc(entries.elements, {
+            etags: entries.etags,
+            ...withSlotIds(entries),
+          });
         }
       };
 
@@ -294,13 +312,14 @@ export const createRequestHandler = ({
           const routePath = pathnameToRoutePath(pathname);
           const rscPath = encodeRoutePath(routePath);
           const rscParams = new URLSearchParams({ query });
-          let entries = await routeEntries.getEntriesForRoute(
-            rscPath,
-            rscParams,
-            clientEtags,
-            requestElementCache,
-            resolvedRoute,
-          );
+          let entries: RouteEntries | null =
+            await routeEntries.getEntriesForRoute(
+              rscPath,
+              rscParams,
+              clientEtags,
+              requestElementCache,
+              resolvedRoute,
+            );
           if (!entries) {
             return null;
           }
@@ -317,10 +336,18 @@ export const createRequestHandler = ({
             entries = {
               elements: { ...entries.elements, ...rerendered.elements },
               etags: { ...entries.etags, ...rerendered.etags },
+              ...(rerendered.slotIds
+                ? { slotIds: rerendered.slotIds }
+                : entries.slotIds
+                  ? { slotIds: entries.slotIds }
+                  : {}),
             };
           }
           return renderHtml(
-            await renderRsc(entries.elements, { etags: entries.etags }),
+            await renderRsc(entries.elements, {
+              etags: entries.etags,
+              ...withSlotIds(entries),
+            }),
             html,
             {
               rscPath,

@@ -42,6 +42,7 @@ describe('waku/router/client-core surface', () => {
       'unstable_IS_STATIC_ID',
       'unstable_MAX_FOLLOWS_PER_NAVIGATION',
       'unstable_ROUTE_ID',
+      'unstable_applyMergePatch',
       'unstable_buildMergePatch',
       'unstable_createRscParams',
       'unstable_decideFollow',

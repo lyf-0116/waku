@@ -581,3 +581,57 @@ test('concurrent Routers keep their navigation snapshots independent', async () 
   expect(view.querySelector('[data-route="b"]')?.textContent).toBe('/other');
   expect(view.textContent).toContain('second root');
 });
+
+test('a navigation drops slots the response live list omits', async () => {
+  mocks.queue.push({
+    ...payload('/one', <p>page one</p>),
+    sidebar: 'one-sidebar',
+    _slots: ['root', getRouteSlotId('/one'), 'sidebar'],
+  });
+  const view = await mount(
+    <Router initialRoute={{ path: '/one', query: '', hash: '' }} />,
+  );
+  expect(view.querySelector('[data-sidebar]')?.textContent).toBe('one-sidebar');
+  mocks.queue.push({
+    ...payload('/two', <p>page two</p>),
+    _slots: ['root', getRouteSlotId('/two')],
+  });
+  await act(async () => {
+    await controls.get('a')!.router.push('/two');
+    await flush();
+  });
+  expect(view.querySelector('output')?.textContent).toBe('/two');
+  expect(view.querySelector('[data-sidebar]')?.textContent).toBe('');
+});
+
+test('a navigation keeps an omitted slot a local merge changed mid-flight', async () => {
+  const response = defer<Elements>();
+  mocks.queue.push({
+    ...payload('/one', <p>page one</p>),
+    sidebar: 'one-sidebar',
+    _slots: ['root', getRouteSlotId('/one'), 'sidebar'],
+  });
+  const view = await mount(
+    <Router initialRoute={{ path: '/one', query: '', hash: '' }} />,
+  );
+  mocks.queue.push(response.promise);
+  let pushed!: Promise<void>;
+  await act(async () => {
+    pushed = controls.get('a')!.router.push('/two');
+    await flush();
+  });
+  await act(async () => {
+    await controls.get('a')!.merge({ sidebar: 'local edit' });
+    await flush();
+  });
+  await act(async () => {
+    response.resolve({
+      ...payload('/two', <p>page two</p>),
+      _slots: ['root', getRouteSlotId('/two')],
+    });
+    await pushed;
+    await flush();
+  });
+  expect(view.querySelector('output')?.textContent).toBe('/two');
+  expect(view.querySelector('[data-sidebar]')?.textContent).toBe('local edit');
+});

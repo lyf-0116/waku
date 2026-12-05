@@ -119,7 +119,9 @@ export const createRouteEntries = (
     if (await has404()) {
       entries.elements[HAS404_ID] = true;
     }
-    return entries;
+    // the live slot list lets the client drop slots this route no longer has;
+    // only full route entries carry it, never partial (single-element) ones
+    return { ...entries, slotIds: Object.keys(sources) };
   };
 
   const getEntriesForElement = async (

@@ -4,6 +4,7 @@ import type {
   Unstable_RenderRsc,
 } from '../types.js';
 import { ETAGS_ID } from '../utils-isomorphic/etags.js';
+import { SLOT_IDS_ID } from '../utils-isomorphic/slot-ids.js';
 
 const validateRscElementIds = (elements: Record<string, unknown>) => {
   for (const id of Object.keys(elements)) {
@@ -61,6 +62,9 @@ export function createRenderUtils({
       }
       if (options?.etags && Object.keys(options.etags).length) {
         data[ETAGS_ID] = options.etags;
+      }
+      if (options?.slotIds) {
+        data[SLOT_IDS_ID] = options.slotIds;
       }
       return renderToReadableStream(
         data,

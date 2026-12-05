@@ -70,7 +70,7 @@ describe('define-router action requests', () => {
     expect(apiHandler).not.toHaveBeenCalled();
     expect(renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/about', ''] }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 
@@ -152,7 +152,7 @@ describe('define-router action requests', () => {
 
     expect(renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/404', ''] }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
     expect(renderHtml).toHaveBeenCalledWith(
       expect.any(ReadableStream),
@@ -207,7 +207,7 @@ describe('define-router action requests', () => {
       expect.objectContaining({
         'page:/': 'page:after',
       }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
     expect(renderHtml).toHaveBeenCalledWith(
       expect.any(ReadableStream),
@@ -260,7 +260,7 @@ describe('define-router action requests', () => {
     expect(renderPage).toHaveBeenCalledTimes(2);
     expect(renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ 'page:/form': 'page:after' }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 
@@ -318,7 +318,7 @@ describe('define-router action requests', () => {
       expect.objectContaining({
         'page:/': 'page:after',
       }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
     expect(renderHtml).toHaveBeenCalledWith(
       expect.any(ReadableStream),

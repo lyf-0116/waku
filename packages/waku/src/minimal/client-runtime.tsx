@@ -28,6 +28,7 @@ import {
   adoptElements,
   collectEtags,
   combineElements,
+  getSlotIds,
   isImmutableElement,
 } from './client-utils/element-etags.js';
 import {
@@ -86,6 +87,7 @@ type Elements = Readonly<Record<string | symbol, unknown>>;
 
 export {
   combineElements as unstable_combineElements,
+  getSlotIds as unstable_getSlotIds,
   isImmutableElement as unstable_isImmutableElement,
 };
 

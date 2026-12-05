@@ -52,7 +52,10 @@ export type {
   Loaded as Unstable_Loaded,
 } from './client-core-utils/load.js';
 
-export { buildMergePatch as unstable_buildMergePatch } from './client-core-utils/merge-patch.js';
+export {
+  applyMergePatch as unstable_applyMergePatch,
+  buildMergePatch as unstable_buildMergePatch,
+} from './client-core-utils/merge-patch.js';
 
 export { useParams_UNSTABLE } from './client-core-utils/route-hooks.js';
 export {

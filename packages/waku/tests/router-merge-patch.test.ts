@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ETAGS_ID } from '../src/lib/utils-isomorphic/etags.js';
+import { SLOT_IDS_ID } from '../src/lib/utils-isomorphic/slot-ids.js';
 import {
   adoptElements,
   collectEtags,
 } from '../src/minimal/client-utils/element-etags.js';
-import { buildMergePatch } from '../src/router/client-core-utils/merge-patch.js';
+import {
+  applyMergePatch,
+  buildMergePatch,
+} from '../src/router/client-core-utils/merge-patch.js';
 import { ROUTER_STATE_ID } from '../src/router/client-utils/router-state.js';
 import {
   HAS404_ID,
@@ -154,5 +158,96 @@ describe('buildMergePatch', () => {
       { settled: route('/start') },
     );
     expect(patch[slot]).toBe('next');
+  });
+
+  it('drops a slot the response live list omits, clearing its etag', () => {
+    const slot = getRouteSlotId('/next');
+    const base = adoptElements({
+      promo: 'old-promo',
+      [slot]: 'start',
+      [ETAGS_ID]: { promo: 'p1', [slot]: 'v1' },
+    });
+    const response = adoptElements({
+      [ROUTE_ID]: ['/next', ''],
+      [slot]: 'next',
+      [ETAGS_ID]: { [slot]: 'v2' },
+      [SLOT_IDS_ID]: ['root', slot],
+    });
+    const patch = buildMergePatch(loaded('/next', response), base, base, {
+      settled: route('/start'),
+    });
+    const merged = applyMergePatch(base, patch);
+    expect('promo' in merged).toBe(false);
+    expect(merged[slot]).toBe('next');
+    expect(collectEtags(merged)).toEqual({ [slot]: 'v2' });
+  });
+
+  it('keeps an omitted slot a server action changed while the fetch waited', () => {
+    const base = adoptElements({
+      promo: 'old-promo',
+      [ETAGS_ID]: { promo: 'p1' },
+    });
+    const current = adoptElements({
+      promo: 'action-promo',
+      [ETAGS_ID]: { promo: 'p-action' },
+    });
+    const response = adoptElements({
+      [ROUTE_ID]: ['/next', ''],
+      [SLOT_IDS_ID]: ['root'],
+    });
+    const patch = buildMergePatch(loaded('/next', response), current, base, {
+      settled: route('/start'),
+    });
+    const merged = applyMergePatch(current, patch);
+    expect(merged.promo).toBe('action-promo');
+    expect(collectEtags(merged)).toEqual({ promo: 'p-action' });
+  });
+
+  it('keeps an omitted slot that appeared locally after the fetch started', () => {
+    const base = adoptElements({ root: 'root' });
+    const current = adoptElements({ root: 'root', promo: 'new' });
+    const response = adoptElements({
+      [ROUTE_ID]: ['/next', ''],
+      [SLOT_IDS_ID]: ['root'],
+    });
+    const patch = buildMergePatch(loaded('/next', response), current, base, {
+      settled: route('/start'),
+    });
+    expect(applyMergePatch(current, patch).promo).toBe('new');
+  });
+
+  it('removes nothing when the response carries no live list', () => {
+    const base = adoptElements({
+      promo: 'old-promo',
+      [ETAGS_ID]: { promo: 'p1' },
+    });
+    const response = adoptElements({ [ROUTE_ID]: ['/next', ''] });
+    const patch = buildMergePatch(loaded('/next', response), base, base, {
+      settled: route('/start'),
+    });
+    const merged = applyMergePatch(base, patch);
+    expect(merged.promo).toBe('old-promo');
+    expect(collectEtags(merged)).toEqual({ promo: 'p1' });
+  });
+
+  it('never drops meta keys or client-owned symbol keys', () => {
+    const clientKey = Symbol('client');
+    const base = {
+      ...adoptElements({ promo: 'old-promo' }),
+      [clientKey]: 'client',
+    };
+    const response = adoptElements({
+      [ROUTE_ID]: ['/next', ''],
+      [IS_STATIC_ID]: false,
+      [SLOT_IDS_ID]: ['root'],
+    });
+    const patch = buildMergePatch(loaded('/next', response), base, base, {
+      settled: route('/start'),
+    });
+    const merged = applyMergePatch(base, patch);
+    expect('promo' in merged).toBe(false);
+    expect(merged[clientKey]).toBe('client');
+    expect(merged[ROUTE_ID]).toEqual(['/next', '']);
+    expect(merged[IS_STATIC_ID]).toBe(false);
   });
 });

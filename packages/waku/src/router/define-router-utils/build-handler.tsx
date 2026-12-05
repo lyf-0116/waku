@@ -158,6 +158,7 @@ export const createBuildHandler =
           const moduleIds = new Set<string>();
           const stream = await utils.renderRsc(entries.elements, {
             etags: entries.etags,
+            slotIds: entries.slotIds,
             unstable_clientModuleCallback: (ids) =>
               ids.forEach((id) => moduleIds.add(id)),
           });

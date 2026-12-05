@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { ETAGS_ID, IMMUTABLE_ETAG } from '../src/lib/utils-isomorphic/etags.js';
+import { SLOT_IDS_ID } from '../src/lib/utils-isomorphic/slot-ids.js';
 import { createRenderUtils } from '../src/lib/utils-server/render.js';
 import { createHtmlFallback } from '../src/lib/utils-server/ssr.js';
 
@@ -113,6 +114,26 @@ describe('createRenderUtils', () => {
 
     await expect(renderUtils.renderRsc({ _foo: 'app' })).rejects.toThrow(
       'RSC element IDs starting with "_" are reserved for Waku internals: _foo',
+    );
+  });
+
+  test('attaches the slotIds option as one _slots list, past id validation', async () => {
+    const { renderToReadableStream, renderUtils } = makeRenderUtils();
+
+    await renderUtils.renderRsc({ App: 'app' }, { slotIds: ['root', 'App'] });
+    await renderUtils.renderRsc({ App: 'app' });
+
+    expect(renderToReadableStream).toHaveBeenNthCalledWith(
+      1,
+      { App: 'app', [SLOT_IDS_ID]: ['root', 'App'] },
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(renderToReadableStream).toHaveBeenNthCalledWith(
+      2,
+      { App: 'app' },
+      expect.anything(),
+      expect.anything(),
     );
   });
 

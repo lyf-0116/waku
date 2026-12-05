@@ -466,3 +466,66 @@ describe('define-router etags (per-slot omit)', () => {
     ).toEqual({ keep: 'v1', sentinel: IMMUTABLE_ETAG });
   });
 });
+
+describe('define-router live slot list', () => {
+  const driveSlotIds = async (
+    router: ReturnType<typeof createConfiguredRouter>,
+    rscPath = encodeRoutePath('/foo'),
+  ): Promise<readonly string[] | undefined> => {
+    let slotIds: readonly string[] | undefined;
+    await router.handleRequest(
+      {
+        type: 'rsc',
+        pathname: '/foo',
+        rscPath,
+        rscParams: undefined,
+        req: new Request('http://localhost/foo'),
+        etags: {},
+      },
+      {
+        renderRsc: vi.fn(
+          async (
+            _elements: Record<string, unknown>,
+            options?: { slotIds?: readonly string[] },
+          ) => {
+            slotIds = options?.slotIds;
+            return makeStream();
+          },
+        ),
+        renderHtml: vi.fn(),
+        renderHtmlFallback: vi.fn(),
+        loadBuildMetadata: vi.fn(),
+      },
+    );
+    return slotIds;
+  };
+
+  it('lists the live slots on a full route response, even ones etags omitted', async () => {
+    const router = buildRouter({
+      page: {
+        isStatic: false,
+        renderer: () => createElement('div', null, 'page'),
+        getEtagFromOption: async () => 'v1',
+      },
+    });
+    const slotIds = await driveSlotIds(router);
+    expect(slotIds && [...slotIds].sort()).toEqual(
+      ['root', 'page', 'route:/foo'].sort(),
+    );
+  });
+
+  it('omits the list on a single-element (slice) response', async () => {
+    const router = createConfiguredRouter({
+      getConfigs: async () => [
+        {
+          type: 'slice' as const,
+          id: 'mySlice',
+          isStatic: false,
+          renderer: async () => createElement('div', null, 'slice'),
+        },
+      ],
+    });
+    const slotIds = await driveSlotIds(router, encodeSliceId('mySlice'));
+    expect(slotIds).toBeUndefined();
+  });
+});

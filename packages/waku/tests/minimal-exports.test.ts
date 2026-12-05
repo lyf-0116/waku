@@ -29,6 +29,7 @@ const clientExports = [
   'Slot_UNSTABLE',
   'unstable_combineElements',
   'unstable_getErrorInfo',
+  'unstable_getSlotIds',
   'unstable_isImmutableElement',
   'useElementsPromise_UNSTABLE',
   'useFetchRsc_UNSTABLE',

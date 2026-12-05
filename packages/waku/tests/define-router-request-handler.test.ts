@@ -118,7 +118,7 @@ describe('request dispatch', () => {
     );
     expect(utils.renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/', ''] }),
-      { value: 'fn-value', etags: {} },
+      expect.objectContaining({ value: 'fn-value', etags: {} }),
     );
   });
 
@@ -151,7 +151,7 @@ describe('request dispatch', () => {
         [ROUTE_ID]: ['/dest', 'a=1'],
         [IS_ORIGIN_ID]: true,
       }),
-      { value: 'fn-value', etags: {} },
+      expect.objectContaining({ value: 'fn-value', etags: {} }),
     );
   });
 
@@ -169,7 +169,7 @@ describe('request dispatch', () => {
     );
     expect(utils.renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/', ''] }),
-      { value: 'fn-value', etags: {} },
+      expect.objectContaining({ value: 'fn-value', etags: {} }),
     );
     expect(utils.renderRsc.mock.calls[0]![0]).not.toHaveProperty(IS_ORIGIN_ID);
   });
@@ -309,7 +309,7 @@ describe('request dispatch', () => {
     );
     expect(utils.renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/dest', 'a=1'] }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 
@@ -369,7 +369,7 @@ describe('request dispatch', () => {
     );
     expect(utils.renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/dest', ''] }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 
@@ -521,7 +521,7 @@ describe('request dispatch', () => {
 
     expect(utils.renderRsc).toHaveBeenCalledWith(
       expect.objectContaining({ [ROUTE_ID]: ['/dest', 'a=1'] }),
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 

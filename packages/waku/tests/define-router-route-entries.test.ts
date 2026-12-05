@@ -195,6 +195,26 @@ describe('getEntriesForRoute', () => {
     expect('main' in skipped.elements).toBe(false);
   });
 
+  it('lists every live slot id, including slots omitted by etags', async () => {
+    const { routeEntries, cache } = await setup([
+      route('p', {
+        elements: { main: { getEtagFromOption: async () => 'e1' } },
+        slices: ['sb'],
+      }),
+      slice('sb'),
+    ]);
+    const result = (await routeEntries.getEntriesForRoute(
+      encodeRoutePath('/p'),
+      undefined,
+      { main: 'e1' },
+      cache,
+    ))!;
+    expect('main' in result.elements).toBe(false);
+    expect([...result.slotIds].sort()).toEqual(
+      ['root', 'route:/p', 'main', 'slice:sb'].sort(),
+    );
+  });
+
   it('caches a static element (renderer runs once) but re-renders a dynamic one', async () => {
     const staticRenderer = vi.fn(() => 'static-el');
     const dynamicRenderer = vi.fn(() => 'dynamic-el');
@@ -232,6 +252,8 @@ describe('getEntriesForElement', () => {
     expect(Object.keys(entries.elements)).toEqual(['slice:sb']);
     // immutable (static) slice carries the immutable etag
     expect(entries.etags['slice:sb']).toBeDefined();
+    // a partial (single-element) response carries no live slot list
+    expect('slotIds' in entries).toBe(false);
 
     expect(
       await routeEntries.getEntriesForElement('slice:nope', cache),

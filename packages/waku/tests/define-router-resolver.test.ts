@@ -468,7 +468,7 @@ describe('defineRouter route resolver', () => {
     expect(render).not.toHaveBeenCalled();
     expect(utils.renderRsc).toHaveBeenCalledWith(
       { [ROUTE_ID]: ['/', ''], [IS_STATIC_ID]: false },
-      { etags: {} },
+      expect.objectContaining({ etags: {} }),
     );
   });
 

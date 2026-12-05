@@ -17,7 +17,10 @@ import { useRouterCache } from '../client-core-utils/caches.js';
 import { isFollowable } from '../client-core-utils/error-route.js';
 import { useHmrRefetch } from '../client-core-utils/hmr.js';
 import { useInitialRoute } from '../client-core-utils/initial-route.js';
-import { buildMergePatch } from '../client-core-utils/merge-patch.js';
+import {
+  applyMergePatch,
+  buildMergePatch,
+} from '../client-core-utils/merge-patch.js';
 import {
   getRouteUrl,
   isSameRoute,
@@ -261,8 +264,12 @@ export const useNavigation = (
           query: state.requested[1],
         };
         request.queuedState = state;
-        void mergeElements(
-          combineElements(patch, { [ROUTER_STATE_ID]: state }),
+        void mergeElements(patch, (prev, incoming) =>
+          Promise.all([prev, incoming]).then(([current, resolved]) =>
+            combineElements(applyMergePatch(current, resolved), {
+              [ROUTER_STATE_ID]: state,
+            }),
+          ),
         );
       };
       if (

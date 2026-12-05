@@ -173,6 +173,11 @@ const withRouteMeta = (
 type RootStore = {
   applySync: (data: Record<string, unknown>) => void;
   applyAsync: (data: Promise<Record<string, unknown>>) => void;
+  applyMerge: (
+    merge: (
+      prev: Promise<Record<string, unknown>>,
+    ) => Promise<Record<string, unknown>>,
+  ) => void;
   applySwr: (
     result: Record<string, unknown>,
     overlay: Record<string, unknown> | undefined,
@@ -355,6 +360,21 @@ vi.mock('../src/minimal/client-runtime.js', async () => {
           testHoisted.mergeTypes.push('async');
           setElements((prev) => chainMerge(prev, dataPromise));
         },
+        applyMerge: (merge) => {
+          testHoisted.mergeTypes.push('sync');
+          const results = new WeakMap<
+            object,
+            Promise<Record<string, unknown>>
+          >();
+          setElements((prev) => {
+            let next = results.get(prev);
+            if (!next) {
+              next = merge(prev);
+              results.set(prev, next);
+            }
+            return next;
+          });
+        },
         applySwr: (result, overlay, pin) => {
           testHoisted.mergeTypes.push('swr');
           setElements((prev) => chainSwr(prev, result, overlay, pin));
@@ -385,14 +405,23 @@ vi.mock('../src/minimal/client-runtime.js', async () => {
     object,
     (
       data: Record<string, unknown> | Promise<Record<string, unknown>>,
+      merge?: (
+        previous: Promise<Record<string, unknown>>,
+        incoming: Promise<Record<string, unknown>>,
+      ) => Promise<Record<string, unknown>>,
     ) => Promise<Record<string, unknown>>
   >();
   const useMockMergeElements = () => {
     const store = React.use(StoreContext);
     let fn = store && mergeByStore.get(store);
     if (!fn) {
-      fn = (data) => {
+      fn = (data, merge) => {
         const dataPromise = Promise.resolve(data);
+        if (merge) {
+          const recovered = dataPromise.catch(() => ({}));
+          store?.applyMerge((prev) => merge(prev, recovered));
+          return dataPromise;
+        }
         if (data instanceof Promise || 'then' in data) {
           store?.applyAsync(dataPromise.catch(() => ({})));
         } else {

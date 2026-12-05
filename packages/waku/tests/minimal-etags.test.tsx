@@ -20,9 +20,11 @@ import {
   IMMUTABLE_ETAG,
   isValidEtag,
 } from '../src/lib/utils-isomorphic/etags.js';
+import { SLOT_IDS_ID } from '../src/lib/utils-isomorphic/slot-ids.js';
 import {
   adoptElements,
   collectEtags,
+  getSlotIds,
 } from '../src/minimal/client-utils/element-etags.js';
 import { clearInitialRscEntries } from '../src/minimal/client-utils/initial-rsc-store.js';
 import { getDefaultRootStore } from '../src/minimal/client-utils/root-store.js';
@@ -311,6 +313,32 @@ describe('minimal per-slot cache-validator (carry + replay)', () => {
     );
     expect(headers.get(ETAGS_HEADER)).toMatch(/^[\x20-\x7e]*$/);
     expect(sentEtags()).toEqual({ 'slice:日本': IMMUTABLE_ETAG });
+  });
+});
+
+describe('live slot list (carry through merges)', () => {
+  it('adoptElements captures the list without leaking it into the record', () => {
+    const elements = adoptElements({
+      page: 'page',
+      [SLOT_IDS_ID]: ['root', 'page'],
+    });
+    expect(getSlotIds(elements)).toEqual(['root', 'page']);
+    expect(Object.keys(elements)).toEqual(['page']);
+    expect(getSlotIds(adoptElements({ page: 'page' }))).toBeUndefined();
+  });
+
+  it('combineElements lets the newer list win and falls back to the older one', () => {
+    const older = adoptElements({ a: 1, [SLOT_IDS_ID]: ['a'] });
+    const newer = adoptElements({ b: 2, [SLOT_IDS_ID]: ['b'] });
+    expect(getSlotIds(combineElements(older, newer))).toEqual(['b']);
+    expect(getSlotIds(combineElements(older, { c: 3 }))).toEqual(['a']);
+    expect(getSlotIds(combineElements({ c: 3 }, older))).toEqual(['a']);
+  });
+
+  it('ignores a malformed list', () => {
+    expect(
+      getSlotIds(adoptElements({ page: 'page', [SLOT_IDS_ID]: 'page' })),
+    ).toBeUndefined();
   });
 });
 

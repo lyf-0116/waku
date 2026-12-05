@@ -10,6 +10,8 @@ export type Unstable_RenderRsc = (
   options?: {
     value?: unknown;
     etags?: Etags;
+    /** Live slot ids of the represented route; full route responses only. */
+    slotIds?: readonly string[];
     documentLocation?: string;
     unstable_clientModuleCallback?: (ids: string[]) => void;
   },

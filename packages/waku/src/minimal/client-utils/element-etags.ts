@@ -4,12 +4,15 @@ import {
   isValidEtag,
 } from '../../lib/utils-isomorphic/etags.js';
 import type { Etag, Etags } from '../../lib/utils-isomorphic/etags.js';
+import { SLOT_IDS_ID } from '../../lib/utils-isomorphic/slot-ids.js';
 
 type Elements = Readonly<Record<string | symbol, unknown>>;
 
 type SlotEtags = Map<string | symbol, Etag>;
 
 const slotEtagsByElements = new WeakMap<Elements, SlotEtags>();
+
+const slotIdsByElements = new WeakMap<Elements, readonly string[]>();
 
 const ensureSlotEtags = (elements: Elements): SlotEtags => {
   let slotEtags = slotEtagsByElements.get(elements);
@@ -26,6 +29,14 @@ export const isImmutableElement = (
   slotId: string,
 ): boolean => slotEtagsByElements.get(elements)?.get(slotId) === IMMUTABLE_ETAG;
 
+/**
+ * The live slot ids of the route a full route response represented, or
+ * `undefined` for partial responses and client-built records. Only the
+ * presence of a fresh list licenses dropping slots a record does not list.
+ */
+export const getSlotIds = (elements: Elements): readonly string[] | undefined =>
+  slotIdsByElements.get(elements);
+
 export const collectEtags = (elements: Elements): Etags =>
   Object.fromEntries(slotEtagsByElements.get(elements) ?? []);
 
@@ -39,6 +50,13 @@ export const adoptElements = (data: Elements): Elements => {
     if (Object.hasOwn(elements, slotId) && isValidEtag(etag)) {
       slotEtags.set(slotId, etag);
     }
+  }
+  const slotIds = data[SLOT_IDS_ID];
+  if (Array.isArray(slotIds)) {
+    slotIdsByElements.set(
+      elements,
+      slotIds.filter((id): id is string => typeof id === 'string'),
+    );
   }
   return elements;
 };
@@ -77,6 +95,11 @@ export const combineElements = (
     if (!filter || filter(key)) {
       copyElement(combined, b, key);
     }
+  }
+  // the newer record's live slot list wins, like its values
+  const slotIds = slotIdsByElements.get(b) ?? slotIdsByElements.get(a);
+  if (slotIds) {
+    slotIdsByElements.set(combined, slotIds);
   }
   return combined;
 };

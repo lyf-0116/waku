@@ -81,6 +81,14 @@ Route metadata describes the resolved route even when its slots are omitted. For
 example, a dynamic page whose etag matches is omitted, but `IS_STATIC` remains
 false. Looking only at the returned slots would give the wrong reuse decision.
 
+A full route response also lists the IDs of the slots the route currently
+renders. The list travels outside the element map, like the etags, and is what
+distinguishes "unchanged" from "removed": slots a settled navigation's response
+does not list are dropped from the merged map, together with their validators,
+unless a local merge changed them while the fetch was pending. Partial
+responses — independently fetched slices and client-built instant overlays —
+carry no list and remove nothing.
+
 Use Minimal's `unstable_combineElements` when combining element maps. Object
 spreads discard the validators associated with their values. Router's merge patch
 also protects slots changed by an action while a navigation was pending.
