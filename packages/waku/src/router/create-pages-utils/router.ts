@@ -4,6 +4,7 @@ import {
   pathSpecAsString,
   pathSpecToRegExpSource,
 } from '../isomorphic-utils/path-spec.js';
+import type { PathSpec } from '../isomorphic-utils/path-spec.js';
 import { getSliceSlotId } from '../isomorphic-utils/router-protocol.js';
 import { createConfigRegistry } from './config-registry.js';
 import type { HandlerInterceptor, RuntimeConfig } from './config.js';
@@ -80,6 +81,28 @@ export function createConfiguredRouter(fns: {
     }),
     initialize: registry.initialize,
     getPrunableFiles: async () => {
+      // A route the build skips is neither prerendered into the static
+      // router definition nor element-cached, so requests fall back to
+      // runtime rendering and its modules must stay in the server bundle.
+      // Mirror the skip check in getBuildPaths exactly.
+      const isLiteral = (pathSpec: PathSpec) =>
+        pathSpec.every((part) => part.type === 'literal');
+      const isBuilt = (pathSpec: PathSpec) =>
+        !(
+          isLiteral(pathSpec) &&
+          fns.unstable_skipBuild?.(pathSpecAsString(pathSpec))
+        );
+      // A static element's render is cached at build time under its slot id
+      // when at least one built route uses the slot.
+      const cachedSlotIds = new Set<string>();
+      for (const config of registry.getAll()) {
+        if (config.type === 'route' && isBuilt(config.pathSpec)) {
+          cachedSlotIds.add('root');
+          for (const id of Object.keys(config.elements)) {
+            cachedSlotIds.add(id);
+          }
+        }
+      }
       const isStaticBySourceFile = new Map<string, boolean>();
       const record = (sourceFile: string | undefined, isStatic: boolean) => {
         if (sourceFile) {
@@ -91,15 +114,28 @@ export function createConfiguredRouter(fns: {
       };
       for (const config of registry.getAll()) {
         if (config.type === 'route') {
-          record(config.rootElement.sourceFile, config.rootElement.isStatic);
+          record(
+            config.rootElement.sourceFile,
+            config.rootElement.isStatic && cachedSlotIds.has('root'),
+          );
           for (const [id, element] of Object.entries(config.elements)) {
             // a page module also holds its route's config, which only the
             // build output of an all-static route can stand in for
             record(
               element.sourceFile,
-              id.startsWith('page:') ? config.isStatic : element.isStatic,
+              id.startsWith('page:')
+                ? config.isStatic && isBuilt(config.pathSpec)
+                : element.isStatic && cachedSlotIds.has(id),
             );
           }
+        } else if (config.type === 'api') {
+          // only a literal static api route is emitted as a build file
+          record(
+            config.sourceFile,
+            config.isStatic &&
+              isLiteral(config.pathSpec) &&
+              isBuilt(config.pathSpec),
+          );
         } else {
           record(config.sourceFile, config.isStatic);
         }
